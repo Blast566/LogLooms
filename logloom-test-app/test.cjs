@@ -19,7 +19,7 @@ async function main() {
   }
 
   await logger.flush();
-  console.log('Flush completed. Check the dashboard at http://localhost:3001.');
+  console.log('Flush attempt finished. Check the dashboard at http://localhost:3001.');
 }
 
 main().catch((error) => {

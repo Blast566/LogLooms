@@ -153,6 +153,7 @@ app.get('/api/v1/logs/stream', async (req, res) => {
 
     const channel = `logs:stream:${projectId}`;
     const subscriber = redisSubscriber.duplicate();
+    subscriber.on('error', (error) => console.error('[Redis] SSE subscriber error:', error.message));
     let closed = false;
 
     const messageHandler = (receivedChannel: string, message: string) => {

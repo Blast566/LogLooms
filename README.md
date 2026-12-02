@@ -59,9 +59,9 @@ The project demonstrates custom SDK development, log batching, backend validatio
 - **Persistent storage:** Stores ingested logs in PostgreSQL.
 
 ### Real-Time Streaming
-- **Redis Pub/Sub:** Distributes newly ingested log events to active subscribers.
-- **Server-Sent Events (SSE):** Streams new logs to connected dashboards over persistent HTTP connections.
-- **Dedicated subscriber connections:** Duplicates Redis connections for SSE clients so subscriber mode does not block the publisher connection.
+- **Project-scoped Redis Pub/Sub:** Publishes each project's logs to a separate channel so streams cannot receive another project's events.
+- **Authenticated Server-Sent Events (SSE):** Exchanges the project API key for a short-lived, single-use stream ticket before opening a persistent connection.
+- **Dedicated subscriber connections:** Gives each SSE client its own Redis subscriber connection and cleans it up when the client disconnects.
 - **Low-latency updates:** Updates the dashboard without requiring manual refreshes or repeated polling.
 
 ### Interactive Dashboard
@@ -129,7 +129,7 @@ cd backend
 npm install
 ```
 
-Create a `.env` file in the `backend/` directory:
+The Compose setup seeds a local `LogLoom Demo` project with the public demo key `demo_api_key_123`. This key is intended only for synthetic local demo data. Do not use it for real application logs or deploy it as a production credential. The dashboard uses it to request short-lived stream tickets; the ticket, rather than the API key, is placed in the EventSource URL.\n\nFor a separate project, create one through `POST /api/v1/projects` and use its returned API key in your SDK configuration.\n\nCreate a `.env` file in the `backend/` directory:
 
 ```env
 PORT=3000
@@ -156,7 +156,7 @@ cd logloom-dashboard
 npm install
 ```
 
-Create a `.env.local` file in the `frontend/` directory:
+Create a `.env.local` file in the `logloom-dashboard/` directory:
 
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:3000
@@ -203,7 +203,7 @@ The SDK registers Node.js process event handlers to attempt to flush buffered en
 The backend writes multiple log entries in a single PostgreSQL operation rather than issuing one insert per event. This reduces database round trips and provides a foundation for handling higher log volumes.
 
 ### Event-driven delivery
-Redis Pub/Sub separates ingestion from dashboard delivery. PostgreSQL provides persistent storage, while Redis distributes new events to active SSE clients. Redis Pub/Sub is not durable, so disconnected clients may miss events published while they are offline.
+Redis Pub/Sub separates ingestion from dashboard delivery. PostgreSQL provides persistent storage, while project-specific Redis channels distribute new events to authorized SSE clients. Redis Pub/Sub is not durable, so disconnected clients may miss events published while they are offline.
 
 ### Type safety and runtime validation
 TypeScript helps keep data structures consistent across packages. Zod validates incoming payloads at runtime, complementing compile-time type checking.

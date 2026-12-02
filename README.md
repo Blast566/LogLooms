@@ -165,6 +165,17 @@ npm run dev -- --port 3001
 4. Confirm the `INFO`, `WARN`, and `ERROR` events appear in the live log viewer.
 5. Try the log-level, environment, and text filters.
 
+### Verify the Node.js SDK
+
+With the Docker Compose stack still running, open a second terminal:
+
+```bash
+cd logloom-test-app
+npm test
+```
+
+This builds the local SDK, sends 12 sample log events through it using the synthetic demo API key, and flushes them to the backend. Confirm the new events appear in the dashboard. The demo key is only for local synthetic data.
+
 ## Engineering Decisions
 
 ### Project-scoped SSE authorization

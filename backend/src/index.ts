@@ -8,8 +8,6 @@ import format from 'pg-format';
 import { ingestionRateLimiter } from './middleware/rateLimiter.js';
 import { redisPublisher, redisSubscriber } from './redis.js';
 
-
-
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -19,21 +17,16 @@ const allowedOrigins = [
   process.env.FRONTEND_URL,
 ].filter(Boolean) as string[];
 
-app.use(
-  cors({
-    origin: allowedOrigins,
-    credentials: true,
-  })
-);
-
+app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(express.json());
 
-app.get('/health', async (req, res) => {
+app.get('/health', async (_req, res) => {
   try {
     const dbResult = await pool.query('SELECT NOW()');
-    res.status(200).json({ status: 'ok', db_time: dbResult.rows[0].now });
-  } catch (error) {
-    res.status(500).json({ status: 'error', message: 'Database connection failed' });
+    await redisPublisher.ping();
+    res.status(200).json({ status: 'ok', db_time: dbResult.rows[0].now, redis: 'ok' });
+  } catch {
+    res.status(500).json({ status: 'error', message: 'Database or Redis connection failed' });
   }
 });
 
@@ -55,16 +48,12 @@ app.post('/api/v1/projects', async (req, res) => {
 
     const { name } = parsedBody.data;
     const apiKey = `ll_${crypto.randomBytes(30).toString('hex')}`;
-
     const result = await pool.query(
       'INSERT INTO projects (name, api_key) VALUES ($1, $2) RETURNING id, name, api_key, created_at',
       [name, apiKey]
     );
 
-    res.status(201).json({
-      message: 'Project created successfully',
-      project: result.rows[0],
-    });
+    res.status(201).json({ message: 'Project created successfully', project: result.rows[0] });
   } catch (error) {
     console.error('Project Creation Error:', error);
     res.status(500).json({ error: 'Failed to create project' });
@@ -93,10 +82,13 @@ app.post('/api/v1/logs', ingestionRateLimiter, validateApiKey, async (req, res) 
       return;
     }
 
-    const logs = parsedBatch.data;
     const projectId = req.projectId;
+    if (!projectId) {
+      res.status(401).json({ error: 'Project authentication required' });
+      return;
+    }
 
-    const values = logs.map((log) => [
+    const values = parsedBatch.data.map((log) => [
       projectId,
       log.level,
       log.message,
@@ -107,14 +99,13 @@ app.post('/api/v1/logs', ingestionRateLimiter, validateApiKey, async (req, res) 
     ]);
 
     const query = format(
-      `INSERT INTO logs (project_id, level, message, stack_trace, environment, metadata, timestamp) 
+      `INSERT INTO logs (project_id, level, message, stack_trace, environment, metadata, timestamp)
        VALUES %L RETURNING id, project_id, level, message, stack_trace, environment, metadata, timestamp`,
       values
     );
 
     const result = await pool.query(query);
-
-    await redisPublisher.publish('logs:stream', JSON.stringify(result.rows));
+    await redisPublisher.publish(`logs:stream:${projectId}`, JSON.stringify(result.rows));
 
     res.status(201).json({
       message: 'Logs ingested successfully',
@@ -126,27 +117,76 @@ app.post('/api/v1/logs', ingestionRateLimiter, validateApiKey, async (req, res) 
   }
 });
 
-app.get('/api/v1/logs/stream', (req, res) => {
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
-  res.setHeader('Connection', 'keep-alive');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.flushHeaders();
-
-  const channel = 'logs:stream';
-  redisSubscriber.subscribe(channel);
-
-  const messageHandler = (ch: string, message: string) => {
-    if (ch === channel) {
-      res.write(`data: ${message}\n\n`);
+// EventSource cannot attach custom request headers. Exchange the project API key
+// for a short-lived, single-use ticket before opening the SSE connection.
+app.post('/api/v1/logs/stream-token', ingestionRateLimiter, validateApiKey, async (req, res) => {
+  try {
+    if (!req.projectId) {
+      res.status(401).json({ error: 'Project authentication required' });
+      return;
     }
-  };
 
-  redisSubscriber.on('message', messageHandler);
+    const token = crypto.randomBytes(32).toString('hex');
+    await redisPublisher.set(`stream-ticket:${token}`, req.projectId, 'EX', 60, 'NX');
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json({ token, expiresIn: 60 });
+  } catch (error) {
+    console.error('Stream Token Error:', error);
+    res.status(500).json({ error: 'Failed to create stream token' });
+  }
+});
 
-  req.on('close', () => {
-    redisSubscriber.removeListener('message', messageHandler);
-  });
+app.get('/api/v1/logs/stream', async (req, res) => {
+  const token = typeof req.query.token === 'string' ? req.query.token : '';
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) {
+    res.status(401).json({ error: 'A valid stream token is required' });
+    return;
+  }
+
+  try {
+    // GETDEL makes each ticket single-use, preventing replay and cross-project access.
+    const projectId = await redisPublisher.getdel(`stream-ticket:${token}`);
+    if (!projectId) {
+      res.status(401).json({ error: 'Stream token is invalid or expired' });
+      return;
+    }
+
+    const channel = `logs:stream:${projectId}`;
+    const subscriber = redisSubscriber.duplicate();
+    let closed = false;
+
+    const messageHandler = (receivedChannel: string, message: string) => {
+      if (receivedChannel === channel && !res.writableEnded) {
+        res.write(`data: ${message.replace(/\\r?\\n/g, '')}\\n\\n`);
+      }
+    };
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-store');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders();
+
+    subscriber.on('message', messageHandler);
+    res.on('close', () => {
+      closed = true;
+      subscriber.removeListener('message', messageHandler);
+      void subscriber.unsubscribe(channel).finally(() => subscriber.quit());
+    });
+
+    await subscriber.subscribe(channel);
+    if (closed) {
+      subscriber.removeListener('message', messageHandler);
+      await subscriber.unsubscribe(channel);
+      await subscriber.quit();
+    }
+  } catch (error) {
+    console.error('SSE Stream Error:', error);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Failed to open log stream' });
+    } else {
+      res.end();
+    }
+  }
 });
 
 app.listen(PORT, () => {

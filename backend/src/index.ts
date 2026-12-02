@@ -157,7 +157,7 @@ app.get('/api/v1/logs/stream', async (req, res) => {
 
     const messageHandler = (receivedChannel: string, message: string) => {
       if (receivedChannel === channel && !res.writableEnded) {
-        res.write(`data: ${message.replace(/\\r?\\n/g, '')}\\n\\n`);
+        res.write(`data: ${message}\n\n`);
       }
     };
 

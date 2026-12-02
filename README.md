@@ -87,7 +87,7 @@ The project demonstrates custom SDK development, log batching, backend validatio
 ```text
 LogLooms/
 ├── backend/       # Express ingestion API, PostgreSQL, Redis, and SSE
-├── frontend/      # Next.js dashboard and log filtering
+├── logloom-dashboard/ # Next.js dashboard and log filtering
 ├── logloom-node/  # Custom TypeScript logging SDK
 └── README.md
 ```
@@ -96,7 +96,7 @@ LogLooms/
 
 ### Prerequisites
 
-- Node.js v20 or later recommended
+- Node.js v22 or later
 - npm
 - PostgreSQL running locally
 - Redis running locally
@@ -108,7 +108,21 @@ git clone https://github.com/Blast566/LogLooms.git
 cd LogLooms
 ```
 
-### 2. Configure the backend
+### 2. Run the full stack with Docker Compose (recommended)
+
+From the repository root, run:
+
+```bash
+docker compose up --build
+```
+
+Compose starts PostgreSQL, Redis, the Express backend, and the Next.js dashboard. It waits for PostgreSQL and Redis health checks before starting the backend, then waits for the backend health check before starting the dashboard. On a brand-new database volume, PostgreSQL automatically runs `backend/schema.sql` to create the tables.
+
+Open the dashboard at `http://localhost:3001`. The backend health endpoint is available at `http://localhost:3000/health`.
+
+To stop the containers, run `docker compose down`. To also delete the PostgreSQL data volume and recreate the database from the schema on the next startup, run `docker compose down -v`. **This permanently deletes the database data**, so only use it when you are comfortable resetting the local database. Schema initialization scripts only run when PostgreSQL creates a new data directory; an existing volume needs a manual migration.
+
+### 3. Configure the backend
 
 ```bash
 cd backend
@@ -133,12 +147,12 @@ Start the backend:
 npm run dev
 ```
 
-### 3. Configure the frontend
+### 4. Configure the dashboard
 
 Open a new terminal from the repository root:
 
 ```bash
-cd frontend
+cd logloom-dashboard
 npm install
 ```
 
@@ -157,7 +171,7 @@ npm run dev
 
 Open `http://localhost:3001` in your browser. If the development server uses a different port by default, configure it to use port `3001` to match the backend's `FRONTEND_URL`.
 
-### 4. Test the pipeline
+### 5. Test the pipeline
 
 1. Ensure PostgreSQL and Redis are running.
 2. Start the backend and frontend.

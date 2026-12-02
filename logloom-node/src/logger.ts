@@ -29,7 +29,7 @@ export class LogLoom {
     process.on('unhandledRejection', (reason: unknown) => {
       const error = reason instanceof Error ? reason : new Error(String(reason));
       this.error(`Unhandled Promise Rejection: ${error.message}`, error);
-      this.flush();
+      void this.flush();
     });
 
     process.on('uncaughtException', async (error: Error) => {
@@ -56,7 +56,7 @@ export class LogLoom {
     this.buffer.push(entry);
 
     if (this.buffer.length >= this.batchSize) {
-      this.flush();
+      void this.flush();
     }
   }
 
@@ -81,13 +81,11 @@ export class LogLoom {
 
     this.timer = setInterval(() => {
       if (this.buffer.length > 0) {
-        this.flush();
+        void this.flush();
       }
     }, this.flushIntervalMs);
 
-    if (this.timer && typeof this.timer.unref === 'function') {
-      this.timer.unref();
-    }
+    this.timer.unref?.();
   }
 
   public async flush(): Promise<void> {
@@ -96,36 +94,39 @@ export class LogLoom {
       return;
     }
 
-    if (this.buffer.length === 0) {
-      return;
-    }
-
-    const batch = [...this.buffer];
-    this.buffer = [];
+    if (this.buffer.length === 0) return;
 
     this.flushPromise = (async () => {
-      try {
-        const response = await fetch(this.endpointUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-API-Key': this.apiKey,
-          },
-          body: JSON.stringify(batch),
-        });
+      // Drain batches added while a previous request is in flight. If a request
+      // fails, restore that batch to the front and let the next timer retry it.
+      while (this.buffer.length > 0) {
+        const batch = this.buffer.splice(0, this.batchSize);
 
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status} ${response.statusText}`);
+        try {
+          const response = await fetch(this.endpointUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-API-Key': this.apiKey,
+            },
+            body: JSON.stringify(batch),
+          });
+
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status} ${response.statusText}`);
+          }
+        } catch (error) {
+          this.buffer = [...batch, ...this.buffer];
+          console.error('[LogLoom] Failed to transmit log batch; it will be retried.', error);
+          break;
         }
-      } catch (error) {
-        // Put failed entries back at the front so the next flush can retry them.
-        this.buffer = [...batch, ...this.buffer];
-        console.error('[LogLoom] Failed to transmit log batch; it will be retried.', error);
-      } finally {
-        this.flushPromise = null;
       }
     })();
 
-    await this.flushPromise;
+    try {
+      await this.flushPromise;
+    } finally {
+      this.flushPromise = null;
+    }
   }
 }

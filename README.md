@@ -116,7 +116,7 @@ From the repository root, run:
 docker compose up --build
 ```
 
-Compose starts PostgreSQL, Redis, the Express backend, and the Next.js dashboard. It waits for PostgreSQL and Redis health checks before starting the backend, then waits for the backend health check before starting the dashboard. On a brand-new database volume, PostgreSQL automatically runs `backend/schema.sql` to create the tables.
+Compose starts PostgreSQL, Redis, the Express backend, and the Next.js dashboard. It waits for PostgreSQL and Redis health checks before starting the backend, then waits for the backend health check before starting the dashboard. On a brand-new database volume, PostgreSQL automatically runs `backend/schema.sql` to create the tables. If you already have a database volume from an earlier version of LogLoom, start only the database first with `docker compose up -d postgres`, then run `docker compose exec -T postgres psql -U logloom_user -d logloom_db < backend/migrations/001_reconcile_schema.sql` before starting the full stack.
 
 Open the dashboard at `http://localhost:3001`. The backend health endpoint is available at `http://localhost:3000/health`.
 

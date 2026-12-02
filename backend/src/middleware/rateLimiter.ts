@@ -1,6 +1,4 @@
-import { Request, Response, NextFunction } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
-import { redisPublisher } from '../redis';
 
 const WINDOW_SECONDS = 60;
 const MAX_REQUESTS = 1000;

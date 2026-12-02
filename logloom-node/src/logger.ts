@@ -9,6 +9,7 @@ export class LogLoom {
 
   private buffer: LogEntry[] = [];
   private timer: NodeJS.Timeout | null = null;
+  private flushPromise: Promise<void> | null = null;
 
   constructor(options: LogLoomOptions) {
     if (!options.apiKey) {
@@ -90,6 +91,11 @@ export class LogLoom {
   }
 
   public async flush(): Promise<void> {
+    if (this.flushPromise) {
+      await this.flushPromise;
+      return;
+    }
+
     if (this.buffer.length === 0) {
       return;
     }
@@ -97,21 +103,29 @@ export class LogLoom {
     const batch = [...this.buffer];
     this.buffer = [];
 
-    try {
-      const response = await fetch(this.endpointUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-API-Key': this.apiKey,
-        },
-        body: JSON.stringify(batch),
-      });
+    this.flushPromise = (async () => {
+      try {
+        const response = await fetch(this.endpointUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-API-Key': this.apiKey,
+          },
+          body: JSON.stringify(batch),
+        });
 
-      if (!response.ok) {
-        console.error(`[LogLoom] Failed to send logs: ${response.status} ${response.statusText}`);
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status} ${response.statusText}`);
+        }
+      } catch (error) {
+        // Put failed entries back at the front so the next flush can retry them.
+        this.buffer = [...batch, ...this.buffer];
+        console.error('[LogLoom] Failed to transmit log batch; it will be retried.', error);
+      } finally {
+        this.flushPromise = null;
       }
-    } catch (error) {
-      console.error('[LogLoom] Failed to transmit log batch', error);
-    }
+    })();
+
+    await this.flushPromise;
   }
 }

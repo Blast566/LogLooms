@@ -1,0 +1,54 @@
+name: LogLoom smoke test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  docker-compose-smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build and start the full stack
+        run: docker compose up --build -d
+
+      - name: Wait for backend and dashboard
+        run: |
+          for attempt in {1..30}; do
+            if curl --fail --silent http://localhost:3000/health >/dev/null \
+              && curl --fail --silent http://localhost:3001 >/dev/null; then
+              echo "Backend and dashboard are responding."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Services did not become ready in time."
+          docker compose ps
+          exit 1
+
+      - name: Send logs through the Node.js SDK
+        run: |
+          cd logloom-test-app
+          npm test
+
+      - name: Verify logs were persisted
+        run: |
+          count=$(docker compose exec -T postgres psql -U logloom_user -d logloom_db -tAc \
+            "SELECT COUNT(*) FROM logs WHERE message LIKE 'SDK integration test log #%';" \
+            | tr -d '[:space:]')
+          echo "Persisted SDK log count: $count"
+          test "$count" -ge 12
+
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop services
+        if: always()
+        run: docker compose down -v

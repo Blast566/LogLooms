@@ -20,3 +20,8 @@ CREATE TABLE logs (
 
 CREATE INDEX idx_logs_project_timestamp ON logs(project_id, timestamp DESC);
 CREATE INDEX idx_logs_level ON logs(level);
+
+-- Local portfolio demo project. This public key is for synthetic demo data only.
+INSERT INTO projects (name, api_key)
+VALUES ('LogLoom Demo', 'demo_api_key_123')
+ON CONFLICT (api_key) DO NOTHING;

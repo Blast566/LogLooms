@@ -11,6 +11,7 @@ const BADGE_STYLES: Record<LogEntry['level'], string> = {
 };
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
+const DEMO_API_KEY = process.env.NEXT_PUBLIC_DEMO_API_KEY || 'demo_api_key_123';
 
 export default function DashboardPage() {
   const {
@@ -22,7 +23,7 @@ export default function DashboardPage() {
     setFilterEnv,
     searchQuery,
     setSearchQuery,
-  } = useLogStream(`${API_URL}/api/v1/logs/stream`);
+  } = useLogStream(`${API_URL}/api/v1/logs/stream`, DEMO_API_KEY);
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">

@@ -6,6 +6,12 @@
   "scripts": {
     "test": "npm --prefix ../logloom-node ci && npm --prefix ../logloom-node run build && node test.cjs"
   },
+  "keywords": [],
+  "author": "",
   "license": "ISC",
-  "type": "commonjs"
+  "type": "commonjs",
+  "devDependencies": {
+    "@types/node": "^26.6.2",
+    "typescript": "^7.0.2"
+  }
 }

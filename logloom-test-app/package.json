@@ -1,17 +1,11 @@
 {
   "name": "logloom-test-app",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Local integration sample for the LogLoom Node.js SDK",
+  "main": "test.cjs",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "npm --prefix ../logloom-node ci && npm --prefix ../logloom-node run build && node test.cjs"
   },
-  "keywords": [],
-  "author": "",
   "license": "ISC",
-  "type": "commonjs",
-  "devDependencies": {
-    "@types/node": "^26.6.2",
-    "typescript": "^7.0.2"
-  }
+  "type": "commonjs"
 }

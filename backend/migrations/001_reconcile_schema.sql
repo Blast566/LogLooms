@@ -35,3 +35,8 @@ CREATE INDEX IF NOT EXISTS idx_logs_project_timestamp
 
 CREATE INDEX IF NOT EXISTS idx_logs_level
   ON public.logs(level);
+
+-- Ensure the local dashboard demo has a project to authenticate against.
+INSERT INTO public.projects (name, api_key)
+VALUES ('LogLoom Demo', 'demo_api_key_123')
+ON CONFLICT (api_key) DO NOTHING;

@@ -15,38 +15,71 @@ export interface LogEntry {
 
 const MAX_LOGS = 5000;
 
-export function useLogStream(streamUrl: string) {
+export function useLogStream(streamUrl: string, apiKey: string) {
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [filterLevel, setFilterLevel] = useState<'ALL' | LogEntry['level']>('ALL');
   const [filterEnv, setFilterEnv] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
-    const eventSource = new EventSource(streamUrl);
+    let cancelled = false;
+    let eventSource: EventSource | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-    eventSource.onmessage = (event) => {
+    const connect = async () => {
       try {
-        const incomingLogs: LogEntry | LogEntry[] = JSON.parse(event.data);
-        const newEntries = Array.isArray(incomingLogs) ? incomingLogs : [incomingLogs];
-
-        setLogs((prev) => {
-          const seen = new Set(prev.map((l) => l.id));
-          const unique = newEntries.filter((l) => !seen.has(l.id));
-          return [...unique, ...prev].slice(0, MAX_LOGS);
+        const tokenResponse = await fetch(`${streamUrl.replace('/stream', '/stream-token')}`, {
+          method: 'POST',
+          headers: { 'X-API-Key': apiKey },
+          cache: 'no-store',
         });
-      } catch (err) {
-        console.error('Failed to parse SSE event data:', err);
+
+        if (!tokenResponse.ok) {
+          throw new Error(`Unable to authorize log stream: ${tokenResponse.status}`);
+        }
+
+        const { token } = (await tokenResponse.json()) as { token: string };
+        if (cancelled) return;
+
+        eventSource = new EventSource(`${streamUrl}?token=${encodeURIComponent(token)}`);
+        eventSource.onmessage = (event) => {
+          try {
+            const incomingLogs: LogEntry | LogEntry[] = JSON.parse(event.data);
+            const newEntries = Array.isArray(incomingLogs) ? incomingLogs : [incomingLogs];
+
+            setLogs((prev) => {
+              const seen = new Set(prev.map((log) => log.id));
+              const unique = newEntries.filter((log) => !seen.has(log.id));
+              return [...unique, ...prev].slice(0, MAX_LOGS);
+            });
+          } catch (error) {
+            console.error('Failed to parse SSE event data:', error);
+          }
+        };
+
+        eventSource.onerror = () => {
+          eventSource?.close();
+          eventSource = null;
+          if (!cancelled) {
+            reconnectTimer = setTimeout(() => void connect(), 3000);
+          }
+        };
+      } catch (error) {
+        console.error('Unable to connect to LogLoom stream:', error);
+        if (!cancelled) {
+          reconnectTimer = setTimeout(() => void connect(), 3000);
+        }
       }
     };
 
-    eventSource.onerror = (err) => {
-      console.error('SSE connection error:', err);
-    };
+    void connect();
 
     return () => {
-      eventSource.close();
+      cancelled = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      eventSource?.close();
     };
-  }, [streamUrl]);
+  }, [streamUrl, apiKey]);
 
   const filteredLogs = useMemo(() => {
     return logs.filter((log) => {
